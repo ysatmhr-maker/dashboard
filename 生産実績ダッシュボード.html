@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>生産実績ダッシュボード</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg:       #f0f2f5;
+  --surface:  #ffffff;
+  --primary:  #1a3a5c;
+  --primary2: #264d7a;
+  --green:    #2e7d32;
+  --orange:   #e65100;
+  --yellow:   #f9a825;
+  --text:     #333;
+  --muted:    #888;
+  --border:   #e0e0e0;
+  --radius:   8px;
+  --shadow:   0 1px 4px rgba(0,0,0,0.1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Meiryo', 'MS Gothic', sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+
+/* ヘッダー */
+.header { background: var(--primary); color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+.header h1 { font-size: 1.2em; letter-spacing: 0.05em; }
+.header .file-info { font-size: 0.8em; opacity: 0.75; }
+
+/* アップロードエリア */
+.upload-area {
+  max-width: 600px; margin: 60px auto; text-align: center;
+  background: var(--surface); border-radius: var(--radius);
+  padding: 60px 40px; box-shadow: var(--shadow);
+  border: 2px dashed var(--border);
+  transition: border-color 0.2s;
+}
+.upload-area.drag-over { border-color: var(--primary); background: #f0f4fa; }
+.upload-icon { font-size: 3em; margin-bottom: 16px; }
+.upload-area h2 { font-size: 1.1em; color: var(--primary); margin-bottom: 8px; }
+.upload-area p { font-size: 0.85em; color: var(--muted); margin-bottom: 24px; }
+.btn-upload {
+  display: inline-block; background: var(--primary); color: #fff;
+  padding: 10px 32px; border-radius: 4px; cursor: pointer;
+  font-size: 0.95em; transition: background 0.2s;
+}
+.btn-upload:hover { background: var(--primary2); }
+#file-input { display: none; }
+.col-check { margin-top: 20px; font-size: 0.8em; color: var(--muted); }
+
+/* メインコンテナ */
+.container { max-width: 1400px; margin: 0 auto; padding: 16px; }
+#main-content { display: none; }
+
+/* フィルタ */
+.filter-panel { background: var(--surface); border-radius: var(--radius); padding: 16px; margin-bottom: 14px; box-shadow: var(--shadow); }
+.filter-panel h2 { font-size: 0.9em; color: var(--primary); margin-bottom: 12px; border-bottom: 2px solid var(--primary); padding-bottom: 6px; }
+.filter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.filter-group label { display: block; font-size: 0.78em; color: var(--muted); margin-bottom: 3px; font-weight: bold; }
+.filter-group select { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 0.85em; font-family: inherit; }
+.period-group { grid-column: span 2; }
+.radio-row { display: flex; gap: 16px; margin-bottom: 6px; font-size: 0.85em; }
+.radio-row label { cursor: pointer; display: flex; align-items: center; gap: 4px; }
+.date-row { display: flex; gap: 8px; align-items: center; font-size: 0.85em; }
+.date-row select { flex: 1; }
+.btn-area { margin-top: 12px; display: flex; gap: 8px; align-items: center; }
+.btn { background: var(--primary); color: #fff; border: none; padding: 8px 24px; border-radius: 4px; font-size: 0.88em; cursor: pointer; font-family: inherit; }
+.btn:hover { background: var(--primary2); }
+.btn-reset { background: var(--muted); }
+.btn-reset:hover { background: #666; }
+.btn-reload { background: transparent; color: var(--primary); border: 1px solid var(--primary); margin-left: auto; }
+.btn-reload:hover { background: #f0f4fa; }
+
+/* KPIカード */
+.kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+.kpi-card { background: var(--surface); border-radius: var(--radius); padding: 16px; text-align: center; box-shadow: var(--shadow); border-top: 4px solid var(--primary); }
+.kpi-card .kpi-label { font-size: 0.8em; color: var(--muted); margin-bottom: 6px; }
+.kpi-card .kpi-value { font-size: 2em; font-weight: bold; color: var(--primary); }
+.kpi-card .kpi-sub { font-size: 0.75em; color: var(--muted); margin-top: 4px; }
+.kpi-card.k2 { border-top-color: var(--green); }
+.kpi-card.k2 .kpi-value { color: var(--green); }
+.kpi-card.k3 { border-top-color: var(--orange); }
+.kpi-card.k3 .kpi-value { color: var(--orange); }
+
+/* グラフ */
+.charts-row { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; margin-bottom: 14px; }
+.chart-card { background: var(--surface); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+.chart-card h3 { font-size: 0.88em; color: var(--primary); margin-bottom: 10px; }
+.chart-card canvas { max-height: 260px; }
+.worker-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.worker-header h3 { margin: 0; font-size: 0.88em; color: var(--primary); }
+.min-time-ctrl { display: flex; align-items: center; gap: 5px; font-size: 0.78em; color: var(--muted); }
+.min-time-ctrl input { width: 64px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 1em; text-align: right; }
+
+/* テーブル */
+.table-card { background: var(--surface); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); overflow-x: auto; }
+.table-card h3 { font-size: 0.88em; color: var(--primary); margin-bottom: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.83em; }
+th { background: var(--primary); color: #fff; padding: 7px 10px; text-align: center; white-space: nowrap; }
+td { padding: 6px 10px; border-bottom: 1px solid #f0f0f0; text-align: right; white-space: nowrap; }
+td:first-child { text-align: left; }
+tr:hover td { background: #f8faff; }
+.pager { display: flex; gap: 6px; margin-top: 10px; align-items: center; font-size: 0.82em; }
+.pager button { padding: 3px 10px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; background: #fff; font-family: inherit; font-size: 1em; }
+.pager button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+/* ローディング */
+.loading-overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(255,255,255,0.92); z-index: 999;
+  flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+}
+.loading-overlay.show { display: flex; }
+.loading-title { font-size: 1.1em; color: var(--primary); font-weight: bold; }
+.loading-step  { font-size: 0.88em; color: var(--muted); min-height: 1.4em; }
+.progress-wrap { width: 320px; background: #e0e0e0; border-radius: 99px; height: 10px; overflow: hidden; }
+.progress-bar  { height: 100%; background: var(--primary); border-radius: 99px; width: 0%; transition: width 0.3s ease; }
+.progress-pct  { font-size: 0.85em; color: var(--primary); font-weight: bold; }
+</style>
+</head>
+<body>
+
+<!-- ヘッダー -->
+<div class="header">
+  <h1>📊 生産実績ダッシュボード</h1>
+  <span class="file-info" id="file-info">ファイル未読み込み</span>
+</div>
+
+<!-- アップロードエリア -->
+<div id="upload-section">
+  <div class="upload-area" id="drop-zone">
+    <div class="upload-icon">📂</div>
+    <h2>Excelファイルを読み込む</h2>
+    <p>以下のカラムを含むExcelファイル（.xlsx / .xls）を選択してください<br>
+       <b>日付 / 職場 / 機械 / 部品番号 / 作業者名 / 実績時間 / 計画時間</b></p>
+    <label class="btn-upload" for="file-input">ファイルを選択</label>
+    <input type="file" id="file-input" accept=".xlsx,.xls">
+    <div class="col-check" id="col-check"></div>
+  </div>
+</div>
+
+<!-- ローディングオーバーレイ -->
+<div class="loading-overlay" id="loading-overlay">
+  <div class="loading-title">📊 データを読み込んでいます...</div>
+  <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
+  <div class="progress-pct" id="progress-pct">0%</div>
+  <div class="loading-step" id="loading-step">ファイルを読み込み中...</div>
+</div>
+
+<!-- ダッシュボード本体 -->
+<div class="container">
+<div id="main-content">
+
+  <!-- フィルタ -->
+  <div class="filter-panel">
+    <h2>🔍 表示条件</h2>
+    <div class="filter-grid">
+      <div class="filter-group">
+        <label>職場</label>
+        <select id="f_suwork" onchange="onChangeSuwork()"><option value="">全職場</option></select>
+      </div>
+      <div class="filter-group">
+        <label>機械</label>
+        <select id="f_kicd" onchange="onChangeKicd()"><option value="">全機械</option></select>
+      </div>
+      <div class="filter-group">
+        <label>部品番号</label>
+        <select id="f_buno" onchange="onChangeBuno()"><option value="">全部品</option></select>
+      </div>
+      <div class="filter-group">
+        <label>作業者名</label>
+        <select id="f_sgnm"><option value="">全作業者</option></select>
+      </div>
+      <div class="filter-group period-group">
+        <label>期間指定</label>
+        <div class="radio-row">
+          <label><input type="radio" name="ptype" value="day" checked onchange="onPtypeChange()"> 日付指定</label>
+          <label><input type="radio" name="ptype" value="month" onchange="onPtypeChange()"> 月指定</label>
+        </div>
+        <div id="day-range" class="date-row">
+          <select id="f_date_from"><option value="">開始日</option></select>
+          <span>〜</span>
+          <select id="f_date_to"><option value="">終了日</option></select>
+        </div>
+        <div id="month-range" class="date-row" style="display:none;">
+          <select id="f_month_from"><option value="">開始月</option></select>
+          <span>〜</span>
+          <select id="f_month_to"><option value="">終了月</option></select>
+        </div>
+      </div>
+    </div>
+    <div class="btn-area">
+      <button class="btn" onclick="applyFilter()">▶ 表示更新</button>
+      <button class="btn btn-reset" onclick="resetFilter()">リセット</button>
+      <button class="btn btn-reload" onclick="reloadFile()">📂 ファイル変更</button>
+    </div>
+  </div>
+
+  <!-- KPI -->
+  <div class="kpi-row">
+    <div class="kpi-card">
+      <div class="kpi-label">可動率</div>
+      <div class="kpi-value" id="kv1">--</div>
+      <div class="kpi-sub">計画時間 / 実績時間 × 100（%）</div>
+    </div>
+    <div class="kpi-card k2">
+      <div class="kpi-label">総計画時間</div>
+      <div class="kpi-value" id="kv2">--</div>
+      <div class="kpi-sub">分</div>
+    </div>
+    <div class="kpi-card k3">
+      <div class="kpi-label">総実績時間</div>
+      <div class="kpi-value" id="kv3">--</div>
+      <div class="kpi-sub">分</div>
+    </div>
+  </div>
+
+  <!-- グラフ -->
+  <div class="charts-row">
+    <div class="chart-card">
+      <h3 id="trend-title">📈 時系列推移（日別）</h3>
+      <canvas id="chart-trend"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="worker-header">
+        <h3>👤 作業者別 TOP10</h3>
+        <div class="min-time-ctrl">
+          最低実績時間:
+          <input type="number" id="worker-min" value="300" min="0" step="60" onchange="updateWorkerChart(currentDf)">
+          分以上
+        </div>
+      </div>
+      <canvas id="chart-worker"></canvas>
+    </div>
+  </div>
+
+  <!-- テーブル -->
+  <div class="table-card">
+    <h3 id="table-title">📋 集計テーブル（日別）</h3>
+    <div id="summary-table"></div>
+    <div class="pager" id="pager"></div>
+  </div>
+
+</div><!-- /main-content -->
+</div><!-- /container -->
+
+<script>
+// ============================================================
+// グローバル状態
+// ============================================================
+let RAW = [];          // 読み込んだ生データ
+let CASCADE = {};      // 連動フィルタ用マップ
+let ALL_DATES = [];
+let ALL_MONTHS = [];
+let currentDf = [];
+let tableData = [];
+let tablePage = 0;
+const PAGE_SIZE = 20;
+let charts = {};
+
+// ============================================================
+// ファイル読み込み
+// ============================================================
+const fileInput = document.getElementById('file-input');
+const dropZone  = document.getElementById('drop-zone');
+
+fileInput.addEventListener('change', e => loadFile(e.target.files[0]));
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+
+function reloadFile() {
+  document.getElementById('main-content').style.display = 'none';
+  document.getElementById('upload-section').style.display = 'block';
+  fileInput.value = '';
+  RAW = [];
+}
+
+function setProgress(pct, step) {
+  document.getElementById('progress-bar').style.width = pct + '%';
+  document.getElementById('progress-pct').textContent = pct + '%';
+  document.getElementById('loading-step').textContent = step;
+}
+function showLoading() { document.getElementById('loading-overlay').classList.add('show'); }
+function hideLoading() { document.getElementById('loading-overlay').classList.remove('show'); }
+
+function loadFile(file) {
+  if (!file) return;
+
+  showLoading();
+  setProgress(0, 'ファイルを読み込み中...');
+
+  const reader = new FileReader();
+
+  // ファイル読み込み進捗（バイト単位）
+  reader.onprogress = e => {
+    if (e.lengthComputable) {
+      const pct = Math.round(e.loaded / e.total * 20); // 最大20%まで
+      setProgress(pct, 'ファイルを読み込み中... ' + (e.loaded/1024/1024).toFixed(1) + ' MB');
+    }
+  };
+
+  reader.onload = e => {
+    try {
+      setProgress(20, 'Excelファイルを解析中...');
+
+      // SheetJS解析（非同期に見せるためsetTimeoutで画面更新を挟む）
+      setTimeout(() => {
+        try {
+          const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+
+          setProgress(50, 'データを展開中...');
+
+          setTimeout(() => {
+            const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+            if (rows.length === 0) { hideLoading(); alert('データが空です。'); return; }
+
+            setProgress(60, 'カラムを確認中...');
+
+            const colMap = detectColumns(Object.keys(rows[0]));
+            const missing = ['日付','職場','機械','部品番号','作業者名','実績時間','計画時間'].filter(k => !colMap[k]);
+            if (missing.length > 0) {
+              hideLoading();
+              document.getElementById('col-check').innerHTML =
+                `⚠ 以下のカラムが見つかりません: <b>${missing.join(', ')}</b><br>カラム名を確認してください。`;
+              return;
+            }
+            document.getElementById('col-check').innerHTML = '';
+
+            setProgress(70, `データを変換中... (${rows.length.toLocaleString()}行)`);
+
+            setTimeout(() => {
+              RAW = rows.map(r => ({
+                date:   formatDate(r[colMap['日付']]),
+                ym:     formatMonth(r[colMap['日付']]),
+                suwork: String(r[colMap['職場']] ?? '').trim(),
+                kicd:   String(r[colMap['機械']] ?? '').trim(),
+                buno:   String(r[colMap['部品番号']] ?? '').trim(),
+                sgnm:   String(r[colMap['作業者名']] ?? '').trim(),
+                time:   parseFloat(r[colMap['実績時間']]) || 0,
+                cycl:   parseFloat(r[colMap['計画時間']]) || 0,
+              })).filter(r => r.date);
+
+              setProgress(85, 'フィルタを構築中...');
+
+              setTimeout(() => {
+                buildCascade();
+                buildDateOptions();
+                initFilters();
+
+                setProgress(95, 'グラフを描画中...');
+
+                document.getElementById('file-info').textContent =
+                  `${file.name}　${RAW.length.toLocaleString()}行 / シート: ${wb.SheetNames[0]}`;
+
+                document.getElementById('upload-section').style.display = 'none';
+                document.getElementById('main-content').style.display = 'block';
+
+                setTimeout(() => {
+                  applyFilter();
+                  setProgress(100, '完了！');
+                  setTimeout(hideLoading, 400);
+                }, 50);
+              }, 50);
+            }, 50);
+          }, 50);
+        } catch(err) {
+          hideLoading();
+          alert('解析エラー: ' + err.message);
+        }
+      }, 50);
+
+    } catch(err) {
+      hideLoading();
+      alert('読み込みエラー: ' + err.message);
+    }
+  };
+
+  reader.readAsArrayBuffer(file);
+}
+
+// カラム名の自動検出（表記ゆれ対応）
+function detectColumns(keys) {
+  const patterns = {
+    '日付':    [/日付|作業日|date/i],
+    '職場':    [/職場/],
+    '機械':    [/機械|設備|machine/i],
+    '部品番号': [/部品番号|部品|品番/],
+    '作業者名': [/作業者名|作業者|氏名|worker/i],
+    '実績時間': [/実績時間|実績時間|実績|time/i],
+    '計画時間': [/計画時間|計画|ct|plan/i],
+  };
+  const map = {};
+  for (const [label, pats] of Object.entries(patterns)) {
+    for (const key of keys) {
+      if (pats.some(p => p.test(key))) { map[label] = key; break; }
+    }
+  }
+  return map;
+}
+
+function formatDate(v) {
+  if (!v) return '';
+  if (v instanceof Date) {
+    const y = v.getFullYear(), m = String(v.getMonth()+1).padStart(2,'0'), d = String(v.getDate()).padStart(2,'0');
+    return `${y}/${m}/${d}`;
+  }
+  const s = String(v).replace(/-/g,'/');
+  if (/^\d{8}$/.test(s.replace(/\//g,''))) {
+    const n = s.replace(/\//g,'');
+    return `${n.slice(0,4)}/${n.slice(4,6)}/${n.slice(6,8)}`;
+  }
+  return s.slice(0,10);
+}
+
+function formatMonth(v) {
+  const d = formatDate(v);
+  return d ? d.slice(0,7) : '';
+}
+
+// ============================================================
+// 連動フィルタ構築
+// ============================================================
+function buildCascade() {
+  CASCADE = {};
+  for (const r of RAW) {
+    CASCADE[r.suwork] = CASCADE[r.suwork] || {};
+    CASCADE[r.suwork][r.kicd] = CASCADE[r.suwork][r.kicd] || {};
+    CASCADE[r.suwork][r.kicd][r.buno] = CASCADE[r.suwork][r.kicd][r.buno] || new Set();
+    CASCADE[r.suwork][r.kicd][r.buno].add(r.sgnm);
+  }
+  // Set → Array
+  for (const sw in CASCADE)
+    for (const ki in CASCADE[sw])
+      for (const bu in CASCADE[sw][ki])
+        CASCADE[sw][ki][bu] = [...CASCADE[sw][ki][bu]].sort();
+}
+
+function buildDateOptions() {
+  ALL_DATES  = [...new Set(RAW.map(r => r.date))].sort();
+  ALL_MONTHS = [...new Set(RAW.map(r => r.ym))].sort();
+}
+
+function fillSelect(id, items, allLabel) {
+  const sel = document.getElementById(id);
+  const prev = sel.value;
+  sel.innerHTML = `<option value="">${allLabel}</option>`;
+  for (const v of items) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    if (v === prev) o.selected = true;
+    sel.appendChild(o);
+  }
+}
+
+function allOf(key) {
+  const s = new Set();
+  for (const sw in CASCADE) {
+    if (key === 'machine') { Object.keys(CASCADE[sw]).forEach(k => s.add(k)); continue; }
+    for (const ki in CASCADE[sw]) {
+      if (key === 'part') { Object.keys(CASCADE[sw][ki]).forEach(k => s.add(k)); continue; }
+      for (const bu in CASCADE[sw][ki])
+        CASCADE[sw][ki][bu].forEach(w => s.add(w));
+    }
+  }
+  return [...s].sort();
+}
+
+function initFilters() {
+  fillSelect('f_suwork', Object.keys(CASCADE).sort(), '全職場');
+  fillSelect('f_kicd',   allOf('machine'), '全機械');
+  fillSelect('f_buno',   allOf('part'),    '全部品');
+  fillSelect('f_sgnm',   allOf('worker'),  '全作業者');
+  fillSelect('f_date_from', ALL_DATES, '開始日');
+  fillSelect('f_date_to',   [...ALL_DATES].reverse(), '終了日');
+  fillSelect('f_month_from', ALL_MONTHS, '開始月');
+  fillSelect('f_month_to',   [...ALL_MONTHS].reverse(), '終了月');
+}
+
+function onChangeSuwork() {
+  const sw = document.getElementById('f_suwork').value;
+  const machines = sw ? Object.keys(CASCADE[sw] || {}).sort() : allOf('machine');
+  fillSelect('f_kicd', machines, '全機械');
+  onChangeKicd();
+}
+function onChangeKicd() {
+  const sw = document.getElementById('f_suwork').value;
+  const ki = document.getElementById('f_kicd').value;
+  let parts;
+  if (sw && ki) parts = Object.keys((CASCADE[sw]||{})[ki]||{}).sort();
+  else if (sw) { const s=new Set(); Object.values(CASCADE[sw]||{}).forEach(bm=>Object.keys(bm).forEach(b=>s.add(b))); parts=[...s].sort(); }
+  else parts = allOf('part');
+  fillSelect('f_buno', parts, '全部品');
+  onChangeBuno();
+}
+function onChangeBuno() {
+  const sw = document.getElementById('f_suwork').value;
+  const ki = document.getElementById('f_kicd').value;
+  const bu = document.getElementById('f_buno').value;
+  let workers;
+  if (sw && ki && bu) workers = ((CASCADE[sw]||{})[ki]||{})[bu]||[];
+  else if (sw && ki) { const s=new Set(); Object.values((CASCADE[sw]||{})[ki]||{}).forEach(ws=>ws.forEach(w=>s.add(w))); workers=[...s].sort(); }
+  else if (sw) { const s=new Set(); Object.values(CASCADE[sw]||{}).forEach(km=>Object.values(km).forEach(ws=>ws.forEach(w=>s.add(w)))); workers=[...s].sort(); }
+  else workers = allOf('worker');
+  fillSelect('f_sgnm', workers, '全作業者');
+}
+function onPtypeChange() {
+  const isDy = document.querySelector('input[name="ptype"]:checked').value === 'day';
+  document.getElementById('day-range').style.display   = isDy ? 'flex' : 'none';
+  document.getElementById('month-range').style.display = isDy ? 'none' : 'flex';
+}
+
+// ============================================================
+// フィルタ適用
+// ============================================================
+function applyFilter() {
+  const sw   = document.getElementById('f_suwork').value;
+  const ki   = document.getElementById('f_kicd').value;
+  const bu   = document.getElementById('f_buno').value;
+  const sg   = document.getElementById('f_sgnm').value;
+  const pt   = document.querySelector('input[name="ptype"]:checked').value;
+
+  let df = RAW.filter(r => {
+    if (sw && r.suwork !== sw) return false;
+    if (ki && r.kicd   !== ki) return false;
+    if (bu && r.buno   !== bu) return false;
+    if (sg && r.sgnm   !== sg) return false;
+    if (pt === 'day') {
+      const from = document.getElementById('f_date_from').value;
+      const to   = document.getElementById('f_date_to').value;
+      if (from && r.date < from) return false;
+      if (to   && r.date > to)   return false;
+    } else {
+      const from = document.getElementById('f_month_from').value;
+      const to   = document.getElementById('f_month_to').value;
+      if (from && r.ym < from) return false;
+      if (to   && r.ym > to)   return false;
+    }
+    return true;
+  });
+
+  currentDf = df;
+  updateKPI(df);
+  updateTrend(df, pt);
+  updateWorkerChart(df);
+  updateTable(df, pt);
+}
+
+function resetFilter() {
+  document.getElementById('f_suwork').value = '';
+  fillSelect('f_kicd', allOf('machine'), '全機械');
+  fillSelect('f_buno', allOf('part'),    '全部品');
+  fillSelect('f_sgnm', allOf('worker'),  '全作業者');
+  document.getElementById('f_date_from').value = '';
+  document.getElementById('f_date_to').value   = '';
+  document.getElementById('f_month_from').value = '';
+  document.getElementById('f_month_to').value   = '';
+  document.querySelector('input[name="ptype"][value="day"]').checked = true;
+  document.getElementById('day-range').style.display   = 'flex';
+  document.getElementById('month-range').style.display = 'none';
+  document.getElementById('worker-min').value = 300;
+  applyFilter();
+}
+
+// ============================================================
+// 集計・色
+// ============================================================
+function calcMetrics(rows) {
+  const plan  = rows.reduce((s,r) => s + r.cycl, 0);
+  const total = rows.reduce((s,r) => s + r.time, 0);
+  return {
+    sogo:  total > 0 ? plan / total * 100 : null,
+    plan, total
+  };
+}
+function groupBy(rows, key) {
+  const m = {};
+  for (const r of rows) { const k = r[key]||'(不明)'; (m[k]=m[k]||[]).push(r); }
+  return m;
+}
+function colorVal(v) {
+  if (v == null) return '#999';
+  if (v >= 90) return '#2e7d32';
+  if (v >= 80) return '#f9a825';
+  return '#c62828';
+}
+
+// ============================================================
+// KPI
+// ============================================================
+function updateKPI(df) {
+  const m = calcMetrics(df);
+  const el1 = document.getElementById('kv1');
+  el1.textContent = m.sogo != null ? m.sogo.toFixed(1) + '%' : '--';
+  el1.style.color = colorVal(m.sogo);
+  document.getElementById('kv2').textContent = m.plan.toLocaleString(undefined,{maximumFractionDigits:0});
+  document.getElementById('kv3').textContent = m.total.toLocaleString(undefined,{maximumFractionDigits:0});
+}
+
+// ============================================================
+// 時系列グラフ
+// ============================================================
+function destroyChart(id) { if (charts[id]) { charts[id].destroy(); delete charts[id]; } }
+
+function updateTrend(df, pt) {
+  destroyChart('trend');
+  const key = pt === 'day' ? 'date' : 'ym';
+  document.getElementById('trend-title').textContent = '📈 時系列推移（' + (pt==='day'?'日別':'月別') + '）';
+  const grp = groupBy(df, key);
+  const labels = Object.keys(grp).sort();
+  const data = labels.map(l => { const m=calcMetrics(grp[l]); return m.sogo?.toFixed(1)??null; });
+  const colors = labels.map(l => { const m=calcMetrics(grp[l]); return colorVal(m.sogo); });
+  charts['trend'] = new Chart(document.getElementById('chart-trend').getContext('2d'), {
+    type: 'line',
+    data: { labels, datasets: [{ label:'可動率', data, borderColor:'#1a3a5c', backgroundColor:'rgba(26,58,92,0.08)', tension:0.3, fill:true, pointBackgroundColor: colors, pointRadius:4 }] },
+    options: { responsive:true, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>'可動率: '+c.raw+'%'}} }, scales:{ y:{title:{display:true,text:'可動率(%)'}, ticks:{callback:v=>v+'%'}} } }
+  });
+}
+
+// ============================================================
+// 作業者別TOP10
+// ============================================================
+function updateWorkerChart(df) {
+  destroyChart('worker');
+  const minTime = parseFloat(document.getElementById('worker-min').value) || 0;
+  const grp = groupBy(df, 'sgnm');
+  const items = Object.entries(grp)
+    .map(([k,v]) => ({ name:k, val:calcMetrics(v).sogo, total:v.reduce((s,r)=>s+r.time,0) }))
+    .filter(x => x.val != null && x.total >= minTime)
+    .sort((a,b) => b.val - a.val).slice(0,10);
+  charts['worker'] = new Chart(document.getElementById('chart-worker').getContext('2d'), {
+    type:'bar',
+    data:{ labels:items.map(x=>x.name), datasets:[{ label:'可動率', data:items.map(x=>x.val.toFixed(1)), backgroundColor:items.map(x=>colorVal(x.val)) }] },
+    options:{ indexAxis:'y', responsive:true, plugins:{legend:{display:false}, tooltip:{callbacks:{label:c=>'可動率: '+c.raw+'%'}}}, scales:{x:{title:{display:true,text:'可動率(%)'}, ticks:{callback:v=>v+'%'}}} }
+  });
+}
+
+// ============================================================
+// 集計テーブル
+// ============================================================
+function updateTable(df, pt) {
+  const key = pt === 'day' ? 'date' : 'ym';
+  document.getElementById('table-title').textContent = '📋 集計テーブル（' + (pt==='day'?'日別':'月別') + '）';
+  const grp = groupBy(df, key);
+  tableData = Object.keys(grp).sort().map(k => {
+    const m = calcMetrics(grp[k]);
+    return { key:k, rows:grp[k].length, ...m };
+  });
+  tablePage = 0;
+  renderTable();
+}
+
+function renderTable() {
+  const start = tablePage * PAGE_SIZE;
+  const slice = tableData.slice(start, start + PAGE_SIZE);
+  let html = '<table><thead><tr><th>日付/月</th><th>件数</th><th>可動率(%)</th><th>計画時間</th><th>実績時間</th></tr></thead><tbody>';
+  for (const r of slice) {
+    const cv = colorVal(r.sogo);
+    html += `<tr><td>${r.key}</td><td>${r.rows.toLocaleString()}</td>`;
+    html += `<td style="color:${cv};font-weight:bold">${r.sogo!=null?r.sogo.toFixed(1)+'%':'--'}</td>`;
+    html += `<td>${r.plan.toLocaleString(undefined,{maximumFractionDigits:0})}</td>`;
+    html += `<td>${r.total.toLocaleString(undefined,{maximumFractionDigits:0})}</td></tr>`;
+  }
+  html += '</tbody></table>';
+  document.getElementById('summary-table').innerHTML = html;
+
+  const total = tableData.length;
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+  let pager = `<span>${start+1}〜${Math.min(start+PAGE_SIZE,total)} / ${total}件</span>`;
+  if (tablePage > 0) pager += `<button onclick="goPage(${tablePage-1})">◀ 前</button>`;
+  for (let i=0;i<totalPages;i++) pager += `<button class="${i===tablePage?'active':''}" onclick="goPage(${i})">${i+1}</button>`;
+  if (tablePage < totalPages-1) pager += `<button onclick="goPage(${tablePage+1})">次 ▶</button>`;
+  document.getElementById('pager').innerHTML = pager;
+}
+function goPage(p) { tablePage=p; renderTable(); }
+</script>
+</body>
+</html>
